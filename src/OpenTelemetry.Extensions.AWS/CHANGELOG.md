@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* `AWSXRayPropagator` now extracts the trace context from an `X-Amzn-Trace-Id`
+  header which has no `Parent` or `Sampled` field, such as the one sent by an
+  Application Load Balancer, instead of ignoring the header. A span ID is
+  generated when there is no `Parent`, and the context is sampled when there
+  is no `Sampled`.
+  ([#XXXX](https://github.com/open-telemetry/opentelemetry-dotnet-contrib/pull/XXXX))
+
 ## 1.22.0
 
 Released 2026-Dec-18

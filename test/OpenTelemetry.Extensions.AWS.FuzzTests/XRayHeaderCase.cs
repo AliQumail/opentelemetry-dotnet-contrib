@@ -4,7 +4,8 @@
 namespace OpenTelemetry.Extensions.AWS.FuzzTests;
 
 /// <summary>
-/// An X-Ray trace header and, when the header is known to be well formed, the context it must be read as.
+/// An X-Ray trace header and, when the header is known to be well formed, the context it must be read as. A span
+/// identifier of null means the header has no parent, so the one read is generated.
 /// </summary>
 public sealed class XRayHeaderCase(string header, string? traceId, string? spanId, bool sampled)
 {

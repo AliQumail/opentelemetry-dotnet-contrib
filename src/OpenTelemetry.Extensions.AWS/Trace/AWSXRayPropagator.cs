@@ -180,6 +180,7 @@ public class AWSXRayPropagator : TextMapPropagator
     {
         // from https://docs.aws.amazon.com/xray/latest/devguide/xray-concepts.html#xray-concepts-tracingheader
         // rawHeader format: Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1
+        // Parent and Sampled are optional.
 
         activityContext = default;
         Span<char> traceIdBuffer = stackalloc char[EpochHexDigits + RandomNumberHexDigits];
@@ -248,14 +249,22 @@ public class AWSXRayPropagator : TextMapPropagator
             }
         }
 
-        if (traceId.IsEmpty || parentId.IsEmpty || traceOptions == default)
+        // Only the root is required: Parent and Sampled may each be left out, for example by an Application
+        // Load Balancer, which sends only the root. A field which is present but not valid is still rejected above.
+        if (traceId.IsEmpty)
         {
             return false;
         }
 
         var activityTraceId = ActivityTraceId.CreateFromString(traceId);
-        var activityParentId = ActivitySpanId.CreateFromString(parentId);
-        var activityTraceOptions = traceOptions == SampledValue ? ActivityTraceFlags.Recorded : ActivityTraceFlags.None;
+
+        // A context is only valid with a span identifier, so one is generated when there is no parent, which
+        // keeps the trace identifier from the header rather than starting a new trace.
+        var activityParentId = parentId.IsEmpty ? ActivitySpanId.CreateRandom() : ActivitySpanId.CreateFromString(parentId);
+
+        // Without Sampled the caller has made no sampling decision. It is read as sampled rather than as not
+        // sampled, as otherwise a parent-based sampler would drop every request which has no decision.
+        var activityTraceOptions = traceOptions == NotSampledValue ? ActivityTraceFlags.None : ActivityTraceFlags.Recorded;
 
         activityContext = new ActivityContext(activityTraceId, activityParentId, activityTraceOptions, isRemote: true);
 

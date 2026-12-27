@@ -30,6 +30,7 @@ public static class XRayGenerators
     {
         var gen = Gen.Frequency(
             (4, ValidHeader()),
+            (2, PartialHeader()),
             (4, MutatedHeader()),
             (2, CollidingHeader()),
             (1, ArbitraryHeader()));
@@ -50,6 +51,25 @@ public static class XRayGenerators
             trace,
             span,
             sampled);
+
+    // A well formed header which leaves out Parent, Sampled or both, as an Application Load Balancer does.
+    private static Gen<XRayHeaderCase> PartialHeader() =>
+        from trace in Hex(32).Where(NonZero)
+        from span in Hex(16).Where(NonZero)
+        from sampled in Gen.Elements(true, false)
+        from hasParent in Gen.Elements(true, false)
+        from hasSampled in Gen.Elements(true, false)
+        from orderKeys in Gen.Choose(0, 1000).ListOf(3)
+        from separator in Gen.Elements(";", "; ")
+        let parts = new[] { Root(trace) }
+            .Concat(hasParent ? [Parent(span)] : [])
+            .Concat(hasSampled ? [Sampled(sampled)] : [])
+            .ToArray()
+        select new XRayHeaderCase(
+            Join(parts, orderKeys, separator),
+            trace,
+            hasParent ? span : null,
+            !hasSampled || sampled);
 
     private static Gen<XRayHeaderCase> MutatedHeader() =>
         from trace in HexOrZeros(32)

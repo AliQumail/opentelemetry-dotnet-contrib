@@ -53,7 +53,17 @@ public static class AWSXRayPropagatorTests
 
         Assert.True(extracted.ActivityContext.IsValid(), value.ToString());
         Assert.Equal(value.TraceId, extracted.ActivityContext.TraceId.ToHexString());
-        Assert.Equal(value.SpanId, extracted.ActivityContext.SpanId.ToHexString());
+
+        // Without a parent in the header a span identifier is generated, so only that there is one is checked.
+        if (value.SpanId is null)
+        {
+            Assert.NotEqual(default, extracted.ActivityContext.SpanId);
+        }
+        else
+        {
+            Assert.Equal(value.SpanId, extracted.ActivityContext.SpanId.ToHexString());
+        }
+
         Assert.Equal(value.Sampled ? ActivityTraceFlags.Recorded : ActivityTraceFlags.None, extracted.ActivityContext.TraceFlags);
         Assert.True(extracted.ActivityContext.IsRemote);
     }
@@ -110,9 +120,26 @@ public static class AWSXRayPropagatorTests
         var fields = header!.Split(';').Select(field => field.Trim()).ToArray();
 
         Assert.Contains($"Root=1-{trace.Substring(0, 8)}-{trace.Substring(8)}", fields);
-        Assert.Contains($"Parent={extracted.ActivityContext.SpanId.ToHexString()}", fields);
-        Assert.Contains($"Sampled={sampled}", fields);
+
+        // Parent and Sampled are optional, so each is only checked when the header has it. Without Sampled the
+        // context is read as sampled.
+        if (HasField(fields, "Parent"))
+        {
+            Assert.Contains($"Parent={extracted.ActivityContext.SpanId.ToHexString()}", fields);
+        }
+
+        if (HasField(fields, "Sampled"))
+        {
+            Assert.Contains($"Sampled={sampled}", fields);
+        }
+        else
+        {
+            Assert.Equal('1', sampled);
+        }
     }
+
+    private static bool HasField(string[] fields, string key) =>
+        fields.Any(field => field.StartsWith(key + "=", StringComparison.Ordinal));
 
     private static byte[] Pad(byte[] bytes, int length)
     {

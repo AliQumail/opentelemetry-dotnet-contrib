@@ -178,15 +178,41 @@ public class AWSXRayPropagatorTests
         Assert.Equal(default, this.awsXRayPropagator.Extract(default, carrier, Getter));
     }
 
+    [Theory]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Sampled=1", ActivityTraceFlags.Recorded)]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Sampled=0", ActivityTraceFlags.None)]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793", ActivityTraceFlags.Recorded)]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Lineage=a87bd80c:1|68fd508a:5", ActivityTraceFlags.Recorded)]
+    public void TestExtractTraceHeaderWithoutParentId(string header, ActivityTraceFlags expectedTraceFlags)
+    {
+        // An Application Load Balancer sends only the root, which must still be read so that the trace continues.
+        var carrier = new Dictionary<string, string>()
+        {
+            { AWSXRayTraceHeaderKey, header },
+        };
+
+        var context = this.awsXRayPropagator.Extract(default, carrier, Getter).ActivityContext;
+
+        Assert.True(context.IsValid());
+        Assert.Equal(TraceId, context.TraceId.ToHexString());
+        Assert.NotEqual(default, context.SpanId);
+        Assert.Equal(expectedTraceFlags, context.TraceFlags);
+        Assert.True(context.IsRemote);
+    }
+
     [Fact]
-    public void TestExtractTraceHeaderWithoutParentId()
+    public void TestExtractTraceHeaderWithoutParentIdGeneratesNewSpanIdEachTime()
     {
         var carrier = new Dictionary<string, string>()
         {
-            { AWSXRayTraceHeaderKey, "Root=1-5759e988-bd862e3fe1be46a994272793;Sampled=1" },
+            { AWSXRayTraceHeaderKey, "Root=1-5759e988-bd862e3fe1be46a994272793" },
         };
 
-        Assert.Equal(default, this.awsXRayPropagator.Extract(default, carrier, Getter));
+        var first = this.awsXRayPropagator.Extract(default, carrier, Getter).ActivityContext;
+        var second = this.awsXRayPropagator.Extract(default, carrier, Getter).ActivityContext;
+
+        Assert.Equal(first.TraceId, second.TraceId);
+        Assert.NotEqual(first.SpanId, second.SpanId);
     }
 
     [Fact]
@@ -195,6 +221,26 @@ public class AWSXRayPropagatorTests
         var carrier = new Dictionary<string, string>()
         {
             { AWSXRayTraceHeaderKey, "Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8" },
+        };
+        var traceId = ActivityTraceId.CreateFromString(TraceId.AsSpan());
+        var parentId = ActivitySpanId.CreateFromString(ParentId.AsSpan());
+        var activityContext = new ActivityContext(traceId, parentId, ActivityTraceFlags.Recorded, isRemote: true);
+
+        Assert.Equal(new PropagationContext(activityContext, default), this.awsXRayPropagator.Extract(default, carrier, Getter));
+    }
+
+    [Theory]
+    [InlineData("Parent=53995c3f42cd8ad8;Sampled=1")]
+    [InlineData("Sampled=1")]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Parent=")]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Parent=123")]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Sampled=?")]
+    public void TestExtractTraceHeaderWithoutRootOrWithInvalidOptionalField(string header)
+    {
+        // Parent and Sampled may be left out, but the root may not, and a field which is present must be valid.
+        var carrier = new Dictionary<string, string>()
+        {
+            { AWSXRayTraceHeaderKey, header },
         };
 
         Assert.Equal(default, this.awsXRayPropagator.Extract(default, carrier, Getter));
